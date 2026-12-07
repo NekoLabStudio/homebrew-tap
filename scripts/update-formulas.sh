@@ -69,7 +69,7 @@ download_checksums() {
 checksum_for() {
     file="$1"
     name="$2"
-    awk -v name="$name" '$2 == name { print $1 }' "$file"
+    awk -v name="$name" '{ f = $2; sub(/^\*/, "", f); if (f == name) print $1 }' "$file"
 }
 
 require_checksum() {
@@ -91,35 +91,61 @@ render_sumi_formula() {
 
     checksums="$(mktemp "${TMPDIR:-/tmp}/sumi-checksums.XXXXXX")"
     trap 'rm -f "$checksums"' EXIT HUP INT TERM
-    # Releases from before the rename to Sumi publish inkstead-writer-* assets,
-    # so there is no sumi-*-SHA256SUMS to build from yet. Skip rather than fail.
-    if ! download_checksums "$repo" "$tag" "$checksums" "sumi-$tag-SHA256SUMS"; then
-        echo "No sumi-named assets for $tag yet; leaving formula unchanged."
+    # Sumi v3 releases publish SHA256SUMS.txt with compiled native binaries.
+    # Older v2 releases used sumi-$tag-SHA256SUMS; skip them rather than fail.
+    if ! download_checksums "$repo" "$tag" "$checksums" "SHA256SUMS.txt"; then
+        echo "No v3 SHA256SUMS.txt for $tag yet; leaving formula unchanged."
         rm -f "$checksums"; trap - EXIT HUP INT TERM
         return
     fi
 
-    launcher="sumi-$tag"
-    launcher_sha="$(checksum_for "$checksums" "$launcher")"
-    require_checksum "$launcher_sha" "$launcher"
+    darwin_arm64="sumi-darwin-arm64"
+    linux_arm64="sumi-linux-arm64"
+    linux_x64="sumi-linux-x64"
+
+    darwin_arm64_sha="$(checksum_for "$checksums" "$darwin_arm64")"
+    linux_arm64_sha="$(checksum_for "$checksums" "$linux_arm64")"
+    linux_x64_sha="$(checksum_for "$checksums" "$linux_x64")"
+    require_checksum "$darwin_arm64_sha" "$darwin_arm64"
+    require_checksum "$linux_arm64_sha" "$linux_arm64"
+    require_checksum "$linux_x64_sha" "$linux_x64"
     version="${tag#v}"
 
     cat > "$formula_dir/sumi.rb" <<FORMULA
 class Sumi < Formula
-  desc "Launcher for a static site generator for personal websites"
+  desc "Personal publishing engine for indie websites"
   homepage "https://oss.nekolab.studio/sumi"
-  url "https://github.com/$repo/releases/download/$tag/$launcher",
-      using: :nounzip
   version "$version"
-  sha256 "$launcher_sha"
   license "MIT"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/$repo/releases/download/$tag/$darwin_arm64",
+          using: :nounzip
+      sha256 "$darwin_arm64_sha"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/$repo/releases/download/$tag/$linux_arm64",
+          using: :nounzip
+      sha256 "$linux_arm64_sha"
+    end
+
+    on_intel do
+      url "https://github.com/$repo/releases/download/$tag/$linux_x64",
+          using: :nounzip
+      sha256 "$linux_x64_sha"
+    end
+  end
 
   def install
     bin.install cached_download => "sumi"
   end
 
   test do
-    assert_match "Sumi launcher", shell_output("#{bin}/sumi --help")
+    assert_match version.to_s, shell_output("#{bin}/sumi version")
   end
 end
 FORMULA
