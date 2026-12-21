@@ -1,6 +1,6 @@
 cask "purr" do
-  version "0.5.0"
-  sha256 "a428efd82714db63634189fb056c81f39638206c956a1f9e80b9d97a936a49aa"
+  version "0.6.1"
+  sha256 "21a05d9a736b94c6c5d35f5cc1500e5c733f43c29800e26bcc83391813f4460b"
 
   url "https://github.com/NekoLabStudio/purr/releases/download/v#{version}/purr-#{version}-macos-editor.zip"
   name "Purr"
